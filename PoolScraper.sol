@@ -1,3 +1,7 @@
+/**
+ *Submitted for verification at BscScan.com on 2025-07-28
+*/
+
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
@@ -153,16 +157,8 @@ interface IRouter {
 
 contract PoolScraper is Ownable {
 
-    /**
-        BNB
-        CAKE
-        USDT
-        USDC
-        LisUSD?
-        Thena?
-        // SHELL?
-        USD1
-     */
+    address public constant WETH = 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c;
+
     address[] public supported_quote_currencies;
 
     address[] public v2Routers;
@@ -176,17 +172,20 @@ contract PoolScraper is Ownable {
     ];
 
     constructor() {
-        supported_quote_currencies.push(0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c); // BNB
+        supported_quote_currencies.push(WETH); // BNB
         supported_quote_currencies.push(0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82); // CAKE
         supported_quote_currencies.push(0x55d398326f99059fF775485246999027B3197955); // USDT
         supported_quote_currencies.push(0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d); // USDC
         supported_quote_currencies.push(0x0782b6d8c4551B9760e74c0545a9bCD90bdc41E5); // LisUSD
         supported_quote_currencies.push(0xF4C8E32EaDEC4BFe97E0F595AdD0f4450a863a11); // Thena
-        // supported_quote_currencies.push(0x1c3d9b4c6b8c2b7b6f8c2b7b6f8c2b7b6f8c2b7d); // SHELL
+        supported_quote_currencies.push(0x000Ae314E2A2172a039B26378814C252734f556A); // ASTER
         supported_quote_currencies.push(0x8d0D000Ee44948FC98c9B98A4FA4921476f08B0d); // USD1
 
         v2Routers.push(0x10ED43C718714eb63d5aA57B78B54704E256024E); // PancakeSwap V2
         v3Routers.push(0x13f4EA83D0bd40E75C8222255bc855a974568Dd4); // PancakeSwap V3
+
+        v2Routers.push(0x4752ba5DBc23f44D87826276BF6Fd6b1C372aD24); // Uniswap V2
+        v3Routers.push(0xB971eF87ede563556b2ED4b1C0b0019111Dd85d2); // Uniswap V3
     }
 
     function addSupportedQuoteCurrency(address currency) external onlyOwner {
@@ -202,6 +201,47 @@ contract PoolScraper is Ownable {
     function addV3Router(address router) external onlyOwner {
         require(router != address(0), "Invalid address");
         v3Routers.push(router);
+    }
+
+    function scanForBNBPool(address token) external view returns (
+        address pair,
+        address router,
+        uint256 amountOfBNBInPool,
+        uint24 fee
+    ) {
+
+        // search V2 Pools
+        for (uint i = 0; i < v2Routers.length; i++) {
+            address factory = IRouter(v2Routers[i]).factory();
+            address pair_ = IUniswapV2Factory(factory).getPair(token, WETH);
+            if (pair_ != address(0)) {
+                uint256 amount = IERC20(WETH).balanceOf(pair_);
+                if (amount > amountOfBNBInPool) {
+                    pair = pair_;
+                    amountOfBNBInPool = amount;
+                    router = v2Routers[i];
+                    fee = 0; // V2 does not have fees
+                }
+            }            
+        }
+
+        // search V3 Pools
+        for (uint i = 0; i < v3Routers.length; i++) {
+            address factory = IRouter(v3Routers[i]).factory();
+            for (uint k = 0; k < accepted_fees.length; k++) {
+
+                address pair_ = IV3Factory(factory).getPool(token, WETH, accepted_fees[k]);
+                if (pair_ != address(0)) {
+                    uint256 amount = IERC20(WETH).balanceOf(pair_);
+                    if (amount > amountOfBNBInPool) {
+                        pair = pair_;
+                        amountOfBNBInPool = amount;
+                        router = v3Routers[i];
+                        fee = accepted_fees[k];
+                    }
+                }
+            }
+        }
     }
 
     function maxScan(address token) external view returns (
